@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>FastFood Network</title>
+  <link rel="stylesheet" href="/app.css">
+</head>
+<body>
+  <a class="skip-link" href="#workspace">Перейти к содержимому</a>
+  <aside class="sidebar">
+    <a class="brand" href="#orders" data-screen="orders" aria-label="FastFood Network — заказы">
+      <span class="brand-mark" aria-hidden="true">FF</span>
+      <span>FastFood <small>Network</small></span>
+    </a>
+    <nav aria-label="Разделы ресторана">
+      <a href="#orders" data-screen="orders">Заказы</a>
+      <a href="#kitchen" data-screen="kitchen">Кухня</a>
+      <a href="#stock" data-screen="stock">Склад</a>
+      <a href="#purchases" data-screen="purchases">Закупки</a>
+      <a href="#report" data-screen="report">Отчёт</a>
+    </nav>
+    <div class="restaurant-date"><span>Дата ресторана</span><time id="restaurant-date"></time></div>
+  </aside>
+  <main id="workspace" tabindex="-1">
+    <div class="waiting" role="status">Загружаем данные ресторана…</div>
+  </main>
+  <div id="toast" class="toast" aria-hidden="true" hidden></div>
+  <div id="status-message" class="sr-only" role="status"></div>
+  <div id="error-message" class="sr-only" role="alert"></div>
+  <script type="module" src="/app.js"></script>
+</body>
+</html>

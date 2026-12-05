@@ -1,0 +1,49 @@
+name: fastfood-network
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: fastfood
+      POSTGRES_USER: fastfood
+      POSTGRES_PASSWORD: ${FF_POSTGRES_PASSWORD:?Set FF_POSTGRES_PASSWORD in .env}
+      TZ: Europe/Moscow
+    ports:
+      - "127.0.0.1:${PG_PORT:-55432}:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "fastfood", "-d", "fastfood"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  clickhouse:
+    image: clickhouse/clickhouse-server:25.8
+    environment:
+      CLICKHOUSE_DB: fastfood
+      CLICKHOUSE_USER: fastfood
+      CLICKHOUSE_PASSWORD: ${FF_CLICKHOUSE_PASSWORD:?Set FF_CLICKHOUSE_PASSWORD in .env}
+    ports:
+      - "127.0.0.1:${CLICKHOUSE_PORT:-58123}:8123"
+    volumes:
+      - clickhouse-data:/var/lib/clickhouse
+      - ./db/clickhouse/01-reports.sql:/docker-entrypoint-initdb.d/01-reports.sql:ro
+
+  app:
+    build: .
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/fastfood
+      FF_POSTGRES_PASSWORD: ${FF_POSTGRES_PASSWORD:?Set FF_POSTGRES_PASSWORD in .env}
+      FF_CLICKHOUSE_URL: http://clickhouse:8123
+      FF_CLICKHOUSE_PASSWORD: ${FF_CLICKHOUSE_PASSWORD:?Set FF_CLICKHOUSE_PASSWORD in .env}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      clickhouse:
+        condition: service_started
+    ports:
+      - "127.0.0.1:${APP_PORT:-8090}:8080"
+
+volumes:
+  postgres-data:
+  clickhouse-data:
