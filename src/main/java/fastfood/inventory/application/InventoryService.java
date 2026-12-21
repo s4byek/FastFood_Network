@@ -1,5 +1,6 @@
 package fastfood.inventory.application;
 
+import fastfood.inventory.application.StockRepository.Kind;
 import fastfood.inventory.domain.StockItem;
 import fastfood.shared.Problem;
 import fastfood.shared.Quantities;
@@ -42,7 +43,7 @@ public class InventoryService {
         return repository.list().stream().map(item -> {
             BigDecimal available = item.available(today);
             return new StockView(item.id(), item.title(), item.unit(), item.minimum(), item.version(),
-                    available, item.expired(today), available.compareTo(item.minimum()) <= 0, item.batches());
+                    available, item.expired(today), item.needsPurchase(available), item.batches());
         }).toList();
     }
 
@@ -51,22 +52,30 @@ public class InventoryService {
         StockItem item = repository.lock(productId);
         LocalDate today = LocalDate.now(clock);
         List<StockItem.Change> changes = item.consume(quantity, today);
-        repository.saveChanges(productId, changes);
+        repository.saveChanges(productId, Kind.FEFO, changes);
         LOG.info("Расход по FEFO: продукт {}, количество {}, партий {}", productId, quantity, changes.size());
-        logCriticalStock(item, today, quantity.negate());
+        BigDecimal before = item.available(today);
+        logCriticalStock(item, before, before.subtract(quantity));
         return new Movement(quantity, changes);
     }
 
     @Transactional
     public Movement writeOff(long productId) {
         StockItem item = repository.lock(productId);
-        List<StockItem.Change> changes = item.writeOffExpired(LocalDate.now(clock));
-        repository.saveChanges(productId, changes);
+        LocalDate today = LocalDate.now(clock);
+        List<StockItem.Change> changes = item.writeOffExpired(today);
+        repository.saveChanges(productId, Kind.EXPIRED, changes);
         BigDecimal total = changes.stream().map(StockItem.Change::quantity).reduce(BigDecimal.ZERO, BigDecimal::add);
         if (!changes.isEmpty()) {
             LOG.info("Списана просрочка: продукт {}, количество {}, партий {}", productId, total, changes.size());
+            BigDecimal available = item.available(today);
+            logCriticalStock(item, available.add(total), available);
         }
         return new Movement(total, changes);
+    }
+
+    public List<StockRepository.Entry> movements(long productId) {
+        return repository.movements(productId);
     }
 
     public List<StockRepository.Count> counts(long productId) {
@@ -75,8 +84,8 @@ public class InventoryService {
 
     @Transactional
     public long count(long productId, long batchId, BigDecimal quantity) {
-        Quantities.check(quantity, true);
         StockItem item = repository.lock(productId);
+        Quantities.check(quantity, item.unit(), true);
         item.batch(batchId);
         return repository.recordCount(batchId, item.version(), quantity);
     }
@@ -89,12 +98,15 @@ public class InventoryService {
         }
         StockItem item = repository.lock(count.productId());
         StockItem.Change change = item.reconcile(count.batchId(), count.stockVersion(), count.quantity());
-        repository.saveChanges(item.id(), change.quantity().signum() == 0 ? List.of() : List.of(change));
+        if (change.quantity().signum() != 0) {
+            repository.saveChanges(item.id(), Kind.ADJUSTMENT, List.of(change));
+        }
         repository.markCountApplied(countId);
         LOG.info("Подсчёт {} применён к партии {}, изменение {}", countId, count.batchId(), change.quantity());
         LocalDate today = LocalDate.now(clock);
         if (!item.batch(count.batchId()).expiredOn(today)) {
-            logCriticalStock(item, today, change.quantity());
+            BigDecimal before = item.available(today);
+            logCriticalStock(item, before, before.add(change.quantity()));
         }
     }
 
@@ -102,11 +114,11 @@ public class InventoryService {
     public void receive(List<ReceiptLine> lines) {
         LocalDate today = LocalDate.now(clock);
         for (ReceiptLine line : lines.stream().sorted(Comparator.comparingLong(ReceiptLine::productId)).toList()) {
-            repository.lock(line.productId());
+            StockItem item = repository.lock(line.productId());
             if (repository.received(line.sourceLineId())) {
                 continue;
             }
-            Quantities.check(line.quantity(), false);
+            Quantities.check(line.quantity(), item.unit(), false);
             if (line.expiresOn() == null || line.expiresOn().isBefore(today)) {
                 throw Problem.conflict("Нельзя оприходовать партию с истёкшим или неуказанным сроком годности.");
             }
@@ -114,10 +126,8 @@ public class InventoryService {
         }
     }
 
-    private void logCriticalStock(StockItem item, LocalDate today, BigDecimal difference) {
-        BigDecimal before = item.available(today);
-        BigDecimal after = before.add(difference);
-        if (before.compareTo(item.minimum()) > 0 && after.compareTo(item.minimum()) <= 0) {
+    private void logCriticalStock(StockItem item, BigDecimal before, BigDecimal after) {
+        if (!item.needsPurchase(before) && item.needsPurchase(after)) {
             LOG.info("CriticalStockLevelReached: продукт {}, годный остаток {}, порог {}", item.id(), after, item.minimum());
         }
     }

@@ -3,7 +3,7 @@ package fastfood.purchasing.domain;
 import fastfood.shared.Problem;
 
 public final class SupplyOrder {
-    public enum Status { DRAFT, SENT, CONFIRMED, REJECTED }
+    public enum Status { DRAFT, SEND_FAILED, SENT, CONFIRMED, REJECTED }
 
     private final long id;
     private final long supplierId;
@@ -25,12 +25,25 @@ public final class SupplyOrder {
         }
     }
 
-    public void send(boolean hasLines) {
-        requireDraft();
+    public String sendKey() {
+        return "purchase-" + id;
+    }
+
+    public boolean needsSending(boolean hasLines) {
+        if (status != Status.DRAFT && status != Status.SEND_FAILED) {
+            return false;
+        }
         if (!hasLines) {
             throw Problem.conflict("Добавьте продукты перед отправкой поставщику.");
         }
-        status = Status.SENT;
+        return true;
+    }
+
+    public void recordSending(boolean success) {
+        if (status != Status.DRAFT && status != Status.SEND_FAILED) {
+            throw Problem.conflict("Заказ уже отправлен.");
+        }
+        status = success ? Status.SENT : Status.SEND_FAILED;
     }
 
     public void requireWaitingForReply() {

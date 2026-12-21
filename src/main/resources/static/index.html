@@ -9,20 +9,25 @@
 </head>
 <body>
   <a class="skip-link" href="#workspace">Перейти к содержимому</a>
-  <aside class="sidebar">
-    <a class="brand" href="#orders" data-screen="orders" aria-label="FastFood Network — заказы">
-      <span class="brand-mark" aria-hidden="true">FF</span>
-      <span>FastFood <small>Network</small></span>
-    </a>
-    <nav aria-label="Разделы ресторана">
-      <a href="#orders" data-screen="orders">Заказы</a>
-      <a href="#kitchen" data-screen="kitchen">Кухня</a>
-      <a href="#stock" data-screen="stock">Склад</a>
-      <a href="#purchases" data-screen="purchases">Закупки</a>
-      <a href="#report" data-screen="report">Отчёт</a>
-    </nav>
-    <div class="restaurant-date"><span>Дата ресторана</span><time id="restaurant-date"></time></div>
-  </aside>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a class="brand" href="#orders" aria-label="FastFood Network — заказы">
+        <svg viewBox="0 0 42 36" width="42" height="36" aria-hidden="true">
+          <path fill="currentColor" d="M5 14C8 0 38-3 41 14ZM1 18H39L36 23H0ZM3 27H35Q33 34 26 34H10Q4 34 3 27Z"/>
+          <path stroke="white" stroke-width="2" stroke-linecap="round" d="M17 9l2-1m6-2 2 1m5 3h1"/>
+        </svg>
+        <span>FastFood <b>Network</b></span>
+      </a>
+      <nav aria-label="Рабочие разделы">
+        <a href="#orders" data-screen="orders">Заказы</a>
+        <a href="#kitchen" data-screen="kitchen">Кухня</a>
+        <a href="#stock" data-screen="stock">Склад</a>
+        <a href="#purchases" data-screen="purchases">Закупки</a>
+        <a href="#report" data-screen="report">Отчёт</a>
+      </nav>
+      <time class="restaurant-date" id="restaurant-date"></time>
+    </div>
+  </header>
   <main id="workspace" tabindex="-1">
     <div class="waiting" role="status">Загружаем данные ресторана…</div>
   </main>

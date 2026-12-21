@@ -23,6 +23,7 @@ import org.springframework.web.bind.annotation.RestController;
 public class PurchaseController {
     public record Create(long supplierId, Long productId, BigDecimal quantity) {}
     public record Quantity(BigDecimal quantity) {}
+    public record Rejection(String reason) {}
     public record Inspection(Boolean suitable, Map<Long, LocalDate> expirations) {}
 
     private final Purchasing purchasing;
@@ -69,6 +70,12 @@ public class PurchaseController {
             throw Problem.invalid("Укажите результат проверки.");
         }
         purchasing.inspect(id, body.suitable(), body.expirations());
+        return purchasing.details(id);
+    }
+
+    @PostMapping("/{id}/reject")
+    public Purchasing.Details reject(@PathVariable long id, @RequestBody Rejection body) {
+        purchasing.reject(id, body.reason());
         return purchasing.details(id);
     }
 

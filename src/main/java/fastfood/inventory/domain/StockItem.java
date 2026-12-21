@@ -27,13 +27,17 @@ public record StockItem(long id, String title, String unit, BigDecimal minimum, 
                 .map(Batch::remaining).reduce(BigDecimal.ZERO, BigDecimal::add);
     }
 
+    public boolean needsPurchase(BigDecimal available) {
+        return available.compareTo(minimum) < 0;
+    }
+
     public BigDecimal expired(LocalDate today) {
         return batches.stream().filter(batch -> batch.expiredOn(today))
                 .map(Batch::remaining).reduce(BigDecimal.ZERO, BigDecimal::add);
     }
 
     public List<Change> consume(BigDecimal quantity, LocalDate today) {
-        Quantities.check(quantity, false);
+        Quantities.check(quantity, unit, false);
         if (available(today).compareTo(quantity) < 0) {
             throw Problem.conflict("Годного запаса не хватает для списания.");
         }
@@ -45,6 +49,10 @@ public record StockItem(long id, String title, String unit, BigDecimal minimum, 
             }
             if (batch.expiredOn(today) || batch.remaining().signum() == 0) {
                 continue;
+            }
+            if (Quantities.fractionalPieces(batch.remaining(), unit)) {
+                throw Problem.conflict("В партии №" + batch.id()
+                        + " записан дробный остаток. Исправьте его через инвентаризацию.");
             }
             BigDecimal used = batch.remaining().min(left);
             changes.add(new Change(batch.id(), used, batch.remaining().subtract(used)));
@@ -67,7 +75,7 @@ public record StockItem(long id, String title, String unit, BigDecimal minimum, 
         if (version != countedVersion) {
             throw Problem.conflict("После подсчёта запас изменился. Зафиксируйте новый подсчёт.");
         }
-        Quantities.check(quantity, true);
+        Quantities.check(quantity, unit, true);
         Batch batch = batch(batchId);
         return new Change(batchId, quantity.subtract(batch.remaining()), quantity);
     }

@@ -24,6 +24,16 @@ public class DemoSupplier implements SupplierGateway {
     }
 
     @Override
+    public boolean send(long supplierId, String key) {
+        return jdbc.sql("""
+                INSERT INTO demo_supplier_requests (send_key, supplier_id, sent)
+                SELECT :key, id, NOT demo_fail_first FROM suppliers WHERE id = :id
+                ON CONFLICT (send_key) DO UPDATE SET sent = TRUE
+                RETURNING sent
+                """).param("key", key).param("id", supplierId).query(Boolean.class).single();
+    }
+
+    @Override
     public boolean accepts(long supplierId, long orderId) {
         return jdbc.sql("SELECT demo_accepts FROM suppliers WHERE id = :id").param("id", supplierId)
                 .query(Boolean.class).optional().orElseThrow(() -> Problem.missing("Не получен ответ поставщика."));

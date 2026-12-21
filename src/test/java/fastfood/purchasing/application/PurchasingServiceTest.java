@@ -23,8 +23,34 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class PurchasingServiceTest {
     private static final Clock CLOCK = Clock.fixed(Instant.parse("2026-11-25T10:00:00Z"), ZoneOffset.UTC);
+    private final List<String> sendKeys = new ArrayList<>();
     private final TestStore store = new TestStore();
     private final List<WarehousePort.ShipmentLine> receipts = new ArrayList<>();
+
+    @Test
+    void failedSendCanBeRetriedWithTheSameKeyOnlyUntilSuccess() {
+        Purchasing purchasing = purchasing(true);
+        long id = purchasing.create(3, null, null);
+        assertThrows(Problem.class, () -> purchasing.advance(id, SEND));
+        assertTrue(sendKeys.isEmpty());
+        purchasing.putLine(id, 2, BigDecimal.TWO);
+        purchasing.advance(id, SEND);
+        Purchasing.Summary failed = purchasing.details(id).order();
+        assertEquals(SupplyOrder.Status.SEND_FAILED, failed.status());
+        assertNull(failed.deliveryStatus());
+        assertThrows(Problem.class, () -> purchasing.advance(id, REPLY));
+        assertThrows(Problem.class, () -> purchasing.removeLine(id, 2));
+
+        purchasing.advance(id, SEND);
+        assertEquals(SupplyOrder.Status.SENT, purchasing.details(id).order().status());
+        assertEquals(Delivery.Status.EXPECTED, purchasing.details(id).order().deliveryStatus());
+        purchasing.advance(id, SEND);
+        purchasing.advance(id, REPLY);
+        purchasing.advance(id, DISPATCH);
+        purchasing.advance(id, SEND);
+        assertEquals(Delivery.Status.DISPATCHED, purchasing.details(id).order().deliveryStatus());
+        assertEquals(List.of(failed.sendKey(), failed.sendKey()), sendKeys);
+    }
 
     @Test
     void refusalCancelsTheExpectedDelivery() {
@@ -59,11 +85,34 @@ class PurchasingServiceTest {
         long id = arrive(purchasing);
         purchasing.inspect(id, false, Map.of());
         assertThrows(Problem.class, () -> purchasing.advance(id, ACCEPT));
+        assertThrows(Problem.class, () -> purchasing.advance(id, REQUEST_RETURN));
+        assertThrows(Problem.class, () -> purchasing.reject(id, "  "));
+        purchasing.reject(id, " Повреждена упаковка ");
+        assertEquals(Delivery.Status.REJECTED, purchasing.details(id).order().deliveryStatus());
+        assertThrows(Problem.class, () -> purchasing.reject(id, "Другая причина"));
+        assertThrows(Problem.class, () -> purchasing.inspect(id, true, Map.of(1L, LocalDate.now(CLOCK))));
+        assertThrows(Problem.class, () -> purchasing.advance(id, ACCEPT));
         purchasing.advance(id, REQUEST_RETURN);
         purchasing.advance(id, CONFIRM_RETURN);
 
+        assertEquals("Повреждена упаковка", purchasing.details(id).order().rejectionReason());
         assertEquals(Delivery.Status.RETURNED, purchasing.details(id).order().deliveryStatus());
         assertTrue(receipts.isEmpty());
+    }
+
+    @Test
+    void pieceProductsCannotBeOrderedInFractions() {
+        Purchasing purchasing = purchasing(true);
+        assertThrows(Problem.class, () -> purchasing.create(1, 3L, new BigDecimal("1.5")));
+        assertNull(store.order);
+
+        long id = purchasing.create(1, null, null);
+        assertThrows(Problem.class, () -> purchasing.putLine(id, 3, new BigDecimal("0.5")));
+        assertTrue(purchasing.details(id).lines().isEmpty());
+        purchasing.putLine(id, 3, new BigDecimal("2.000"));
+        assertEquals(new BigDecimal("2.000"), purchasing.details(id).lines().getFirst().quantity());
+        purchasing.putLine(id, 2, new BigDecimal("0.5"));
+        assertEquals(new BigDecimal("0.5"), purchasing.details(id).lines().getFirst().quantity());
     }
 
     private long arrive(Purchasing purchasing) {
@@ -78,7 +127,14 @@ class PurchasingServiceTest {
         SupplierGateway supplier = new SupplierGateway() {
             @Override
             public List<Purchasing.Supplier> suppliers() {
-                return List.of(new Purchasing.Supplier(1, "Поставщик"));
+                return List.of(new Purchasing.Supplier(1, "Поставщик"), new Purchasing.Supplier(3, "Вектор"));
+            }
+
+            @Override
+            public boolean send(long supplierId, String key) {
+                boolean retry = sendKeys.contains(key);
+                sendKeys.add(key);
+                return supplierId != 3 || retry;
             }
 
             @Override
@@ -116,8 +172,14 @@ class PurchasingServiceTest {
         }
 
         @Override
+        public String productUnit(long productId) {
+            return productId == 3 ? "шт." : "кг";
+        }
+
+        @Override
         public void putLine(long id, long productId, BigDecimal quantity) {
-            line = new Purchasing.Line(1, productId, "Куриное филе", "кг", quantity, null);
+            line = new Purchasing.Line(1, productId, productId == 3 ? "Булочки" : "Куриное филе",
+                    productUnit(productId), quantity, null);
         }
 
         @Override

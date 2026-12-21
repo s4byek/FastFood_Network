@@ -15,4 +15,15 @@ public final class Quantities {
             throw Problem.invalid("Введите количество с точностью до трёх знаков после запятой.");
         }
     }
+
+    public static void check(BigDecimal quantity, String unit, boolean allowZero) {
+        check(quantity, allowZero);
+        if (fractionalPieces(quantity, unit)) {
+            throw Problem.invalid("Для продуктов в штуках введите целое количество.");
+        }
+    }
+
+    public static boolean fractionalPieces(BigDecimal quantity, String unit) {
+        return "шт.".equals(unit) && quantity.stripTrailingZeros().scale() > 0;
+    }
 }

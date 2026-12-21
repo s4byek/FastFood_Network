@@ -17,7 +17,7 @@ public interface Purchasing {
     record Line(long id, long productId, String title, String unit, BigDecimal quantity, LocalDate expiresOn) {}
 
     record Summary(long id, long supplierId, String supplier, Instant createdAt, SupplyOrder.Status status,
-                   Delivery.Status deliveryStatus) {}
+                   Delivery.Status deliveryStatus, String sendKey, String rejectionReason) {}
 
     record Details(Summary order, List<Line> lines) {}
 
@@ -34,6 +34,8 @@ public interface Purchasing {
     void removeLine(long id, long productId);
 
     void advance(long id, Action action);
+
+    void reject(long id, String reason);
 
     void inspect(long id, boolean suitable, Map<Long, LocalDate> expirations);
 }

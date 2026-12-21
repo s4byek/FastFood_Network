@@ -12,7 +12,8 @@ public interface PurchaseStore {
     record Purchase(SupplyOrder order, Delivery delivery, String supplier, Instant createdAt) {
         public Purchasing.Summary summary() {
             return new Purchasing.Summary(order.id(), order.supplierId(), supplier, createdAt, order.status(),
-                    delivery == null ? null : delivery.status());
+                    delivery == null ? null : delivery.status(), order.sendKey(),
+                    delivery == null ? null : delivery.rejectionReason());
         }
     }
 
@@ -23,6 +24,8 @@ public interface PurchaseStore {
     List<Purchasing.Summary> list();
 
     List<Purchasing.Line> lines(long id);
+
+    String productUnit(long productId);
 
     void putLine(long id, long productId, BigDecimal quantity);
 

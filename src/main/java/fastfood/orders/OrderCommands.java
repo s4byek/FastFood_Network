@@ -4,12 +4,15 @@ import fastfood.shared.Problem;
 
 import java.time.Clock;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 @Service
 @Transactional
 public class OrderCommands {
+    private static final Logger LOG = LoggerFactory.getLogger(OrderCommands.class);
     private final OrderStore store;
     private final Clock clock;
 
@@ -21,6 +24,7 @@ public class OrderCommands {
     public long create() {
         long id = store.create();
         store.log(id, "Черновик создан");
+        LOG.info("Заказ {}: создан черновик", id);
         return id;
     }
 
@@ -75,5 +79,6 @@ public class OrderCommands {
     private void save(CustomerOrder order, String event) {
         store.save(order);
         store.log(order.id(), event);
+        LOG.info("Заказ {}: {}", order.id(), event);
     }
 }

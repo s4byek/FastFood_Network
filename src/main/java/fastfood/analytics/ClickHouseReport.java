@@ -9,6 +9,8 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
+import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 
 import org.springframework.beans.factory.annotation.Value;
@@ -16,7 +18,8 @@ import org.springframework.stereotype.Component;
 
 @Component
 public class ClickHouseReport {
-    public record Totals(long orders, BigDecimal total) {}
+    public record IssuedOrder(long id, Instant issuedAt, BigDecimal total) {}
+    public record Totals(long orders, BigDecimal total, List<IssuedOrder> recent) {}
 
     private final HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofMillis(1200)).build();
     private final URI endpoint;
@@ -43,17 +46,33 @@ public class ClickHouseReport {
     }
 
     Totals read(long from, long until) {
-        String[] result = execute("""
-                SELECT count(), sum(order_total)
+        String result = execute("""
+                SELECT order_id, issued_ms, order_total,
+                       count() OVER (), sum(order_total) OVER ()
                 FROM (
-                    SELECT order_id, any(total) AS order_total
+                    SELECT order_id, any(issued_epoch_ms) AS issued_ms, any(total) AS order_total
                     FROM fastfood.completed_order_facts
                     WHERE issued_epoch_ms >= %d AND issued_epoch_ms < %d
                     GROUP BY order_id
                 )
+                ORDER BY issued_ms DESC, order_id DESC
+                LIMIT 20
                 FORMAT TabSeparated
-                """.formatted(from, until)).strip().split("\t");
-        return new Totals(Long.parseLong(result[0]), new BigDecimal(result[1]));
+                """.formatted(from, until)).strip();
+        if (result.isEmpty()) {
+            return new Totals(0, BigDecimal.ZERO, List.of());
+        }
+        List<IssuedOrder> recent = new ArrayList<>();
+        long count = 0;
+        BigDecimal total = BigDecimal.ZERO;
+        for (String line : result.split("\\R")) {
+            String[] fields = line.split("\t");
+            recent.add(new IssuedOrder(Long.parseLong(fields[0]), Instant.ofEpochMilli(Long.parseLong(fields[1])),
+                    new BigDecimal(fields[2])));
+            count = Long.parseLong(fields[3]);
+            total = new BigDecimal(fields[4]);
+        }
+        return new Totals(count, total, recent);
     }
 
     private String execute(String sql) {

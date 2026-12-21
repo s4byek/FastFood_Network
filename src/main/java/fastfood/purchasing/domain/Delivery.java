@@ -4,13 +4,20 @@ import fastfood.shared.Problem;
 
 public final class Delivery {
     public enum Status {
-        EXPECTED, CANCELLED, DISPATCHED, ARRIVED, CHECKED_OK, CHECKED_FAILED, ACCEPTED, RETURN_PENDING, RETURNED
+        EXPECTED, CANCELLED, DISPATCHED, ARRIVED, CHECKED_OK, CHECKED_FAILED, REJECTED, ACCEPTED, RETURN_PENDING, RETURNED
     }
 
     private Status status;
 
-    public Delivery(Status status) {
+    private String rejectionReason;
+
+    public Delivery(Status status, String rejectionReason) {
         this.status = status;
+        this.rejectionReason = rejectionReason;
+    }
+
+    public String rejectionReason() {
+        return rejectionReason;
     }
 
     public Status status() {
@@ -34,7 +41,7 @@ public final class Delivery {
 
     public void inspect(boolean suitable) {
         if (status != Status.ARRIVED && status != Status.CHECKED_OK && status != Status.CHECKED_FAILED) {
-            throw Problem.conflict("Проверить можно прибывшую поставку до принятия или возврата.");
+            throw Problem.conflict("Проверить можно прибывшую поставку до принятия или отклонения.");
         }
         status = suitable ? Status.CHECKED_OK : Status.CHECKED_FAILED;
     }
@@ -48,8 +55,20 @@ public final class Delivery {
         return true;
     }
 
+    public void reject(String reason) {
+        require(Status.CHECKED_FAILED, "Для отклонения нужна отрицательная проверка поставки.");
+        if (reason == null || reason.isBlank()) {
+            throw Problem.invalid("Укажите причину отклонения поставки.");
+        }
+        if (reason.strip().length() > 300) {
+            throw Problem.invalid("Сократите причину отклонения до 300 символов.");
+        }
+        rejectionReason = reason.strip();
+        status = Status.REJECTED;
+    }
+
     public void requestReturn() {
-        require(Status.CHECKED_FAILED, "Возврат оформляется после отрицательной проверки.");
+        require(Status.REJECTED, "Сначала отклоните поставку.");
         status = Status.RETURN_PENDING;
     }
 

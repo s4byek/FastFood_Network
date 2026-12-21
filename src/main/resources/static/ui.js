@@ -46,6 +46,23 @@ const quantityFormat = new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 3
 export const money = value => moneyFormat.format(value);
 /** @param {number} value */
 export const quantity = value => quantityFormat.format(value);
+
+/** @param {Element | null} form @param {() => string} unit @param {boolean} [allowZero] */
+export function configureQuantityInput(form, unit, allowZero = false) {
+    if (!(form instanceof HTMLFormElement)) return () => {};
+    const input = form.elements.namedItem("quantity");
+    if (!(input instanceof HTMLInputElement)) return () => {};
+    const refresh = () => {
+        const pieces = unit() === "шт.";
+        input.step = pieces ? "1" : "0.001";
+        input.min = allowZero ? "0" : input.step;
+        input.setCustomValidity(pieces && input.value !== "" && !Number.isInteger(input.valueAsNumber)
+            ? "Для продуктов в штуках введите целое количество." : "");
+    };
+    input.addEventListener("input", refresh);
+    refresh();
+    return refresh;
+}
 /** @param {string | null} value */
 export const date = value => value ? value.split("-").reverse().join(".") : "—";
 
@@ -61,14 +78,9 @@ export function badge(text, variant = "") {
     return `<span class="status ${variant}">${escape(text)}</span>`;
 }
 
-/** @param {string} label @param {string | number} value */
-export function metric(label, value) {
-    return `<div class="metric"><span>${escape(label)}</span><strong>${escape(value)}</strong></div>`;
-}
-
 /** @param {string} title @param {string} description */
 export function heading(title, description, button = "") {
-    return `<header class="screen-head"><div><h1>${title}</h1><p>${description}</p></div>${button}</header>`;
+    return `<header class="screen-head"><div><h1>${title}</h1>${description ? `<p>${description}</p>` : ""}</div>${button}</header>`;
 }
 
 /** @param {string} message */
@@ -81,14 +93,14 @@ export function tableRegion(name, markup) {
     return `<div class="table-wrap" role="region" aria-label="${escape(name)}" tabindex="0">${markup}</div>`;
 }
 
-/** @param {Element | null} form @param {string} selectName @param {number} id @param {number} amount */
+/** @param {Element | null} form @param {string} selectName @param {number} id @param {number} [amount] */
 export function editQuantity(form, selectName, id, amount) {
     if (!(form instanceof HTMLFormElement)) return;
     const item = form.elements.namedItem(selectName);
     const quantity = form.elements.namedItem("quantity");
     if (!(item instanceof HTMLSelectElement) || !(quantity instanceof HTMLInputElement)) return;
     item.value = String(id);
-    quantity.value = String(amount);
+    quantity.value = amount === undefined ? "" : String(amount);
     quantity.focus();
 }
 
@@ -111,6 +123,8 @@ export function updatePanel(panel, html) {
     if (!panel.isConnected) return;
     const active = document.activeElement;
     const inside = panel.contains(active);
+    const expanded = new Set([...panel.querySelectorAll("details[open][data-keep-open]")]
+        .map(section => section.getAttribute("data-keep-open")));
     const form = dataSelector(active?.closest("form") || null);
     let selector = dataSelector(active);
     const field = active?.getAttribute("name");
@@ -118,6 +132,11 @@ export function updatePanel(panel, html) {
         selector = field ? `${form} [name="${CSS.escape(field)}"]` : `${form} button[type="submit"]`;
     }
     panel.innerHTML = html;
+    panel.querySelectorAll("details[data-keep-open]").forEach(section => {
+        if (section instanceof HTMLDetailsElement && expanded.has(section.dataset.keepOpen || "")) {
+            section.open = true;
+        }
+    });
     if (!inside) return;
     const control = selector ? panel.querySelector(selector) : null;
     if (control?.getClientRects().length) {
@@ -147,6 +166,11 @@ function placeToast() {
 document.addEventListener("focusin", placeToast);
 
 /** @param {string} message */
+export function announce(message) {
+    if (statusMessage) statusMessage.textContent = message;
+}
+
+/** @param {string} message */
 export function notify(message, error = false) {
     if (!toast || !statusMessage || !errorMessage) return;
     clearTimeout(toastTimer);
@@ -159,14 +183,26 @@ export function notify(message, error = false) {
     toastTimer = window.setTimeout(() => { toast.hidden = true; }, error ? 8500 : 3600);
 }
 
-/** @param {HTMLElement | null} control @param {() => void | Promise<void>} perform */
-async function action(control, perform) {
+/** @param {HTMLElement | null} control @param {() => void | Promise<void>} perform @param {HTMLFormElement} [form] */
+async function action(control, perform, form) {
     if (control?.getAttribute("aria-disabled") === "true") return;
     control?.setAttribute("aria-disabled", "true");
+    const previousError = form?.nextElementSibling;
+    if (previousError?.hasAttribute("data-form-error")) previousError.remove();
     try {
         await perform();
     } catch (error) {
-        notify(error instanceof Error ? error.message : "Операцию выполнить не удалось.", true);
+        const message = error instanceof Error ? error.message : "Операцию выполнить не удалось.";
+        if (form?.isConnected) {
+            const notice = document.createElement("p");
+            notice.className = "notice error";
+            notice.setAttribute("role", "alert");
+            notice.setAttribute("data-form-error", "");
+            notice.textContent = message;
+            form.after(notice);
+        } else {
+            notify(message, true);
+        }
     } finally {
         control?.removeAttribute("aria-disabled");
     }
@@ -192,6 +228,6 @@ export function submit(form, perform) {
         event.preventDefault();
         const data = new FormData(form);
         const control = event.submitter instanceof HTMLElement ? event.submitter : form;
-        void action(control, () => perform(data));
+        void action(control, () => perform(data), form);
     });
 }

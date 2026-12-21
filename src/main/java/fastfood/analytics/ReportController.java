@@ -8,6 +8,7 @@ import java.time.DateTimeException;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
+import java.util.List;
 import java.util.Map;
 
 import org.springframework.format.annotation.DateTimeFormat;
@@ -18,7 +19,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 @RestController
 public class ReportController {
-    public record Report(long orders, BigDecimal total, long pending) {}
+    public record Report(long orders, BigDecimal total, long pending, List<ClickHouseReport.IssuedOrder> recent) {}
 
     private final ClickHouseReport clickHouse;
     private final OrderFacts facts;
@@ -53,7 +54,7 @@ public class ReportController {
         }
         long pending = facts.pendingCount(start, end);
         ClickHouseReport.Totals totals = clickHouse.read(fromMillis, untilMillis);
-        return new Report(totals.orders(), totals.total(), pending);
+        return new Report(totals.orders(), totals.total(), pending, totals.recent());
     }
 
     @PostMapping("/api/report/replay")

@@ -20,7 +20,7 @@ import org.springframework.stereotype.Repository;
 public class JdbcPurchaseStore implements PurchaseStore {
     private static final String SELECT = """
             SELECT o.id, o.supplier_id, o.created_at, o.status AS order_status,
-                   s.title AS supplier, d.status AS delivery_status
+                   s.title AS supplier, d.status AS delivery_status, d.rejection_reason
             FROM supply_orders o JOIN suppliers s ON s.id = o.supplier_id
             LEFT JOIN deliveries d ON d.order_id = o.id
             """;
@@ -66,6 +66,12 @@ public class JdbcPurchaseStore implements PurchaseStore {
     }
 
     @Override
+    public String productUnit(long productId) {
+        return jdbc.sql("SELECT unit FROM products WHERE id = :id").param("id", productId)
+                .query(String.class).optional().orElseThrow(() -> Problem.missing("Продукт не найден."));
+    }
+
+    @Override
     public void putLine(long id, long productId, BigDecimal quantity) {
         int changes = jdbc.sql("""
                 INSERT INTO supply_lines (order_id, product_id, quantity)
@@ -93,17 +99,22 @@ public class JdbcPurchaseStore implements PurchaseStore {
     public void save(SupplyOrder order, Delivery delivery) {
         jdbc.sql("UPDATE supply_orders SET status = :status WHERE id = :id")
                 .param("id", order.id()).param("status", order.status().name()).update();
-        jdbc.sql("""
-                INSERT INTO deliveries (order_id, status) VALUES (:id, :status)
-                ON CONFLICT (order_id) DO UPDATE SET status = excluded.status
-                """).param("id", order.id()).param("status", delivery.status().name()).update();
+        if (delivery != null) {
+            jdbc.sql("""
+                    INSERT INTO deliveries (order_id, status, rejection_reason) VALUES (:id, :status, :reason)
+                    ON CONFLICT (order_id) DO UPDATE SET status = excluded.status,
+                        rejection_reason = excluded.rejection_reason
+                    """).param("id", order.id()).param("status", delivery.status().name())
+                    .param("reason", delivery.rejectionReason()).update();
+        }
     }
 
     private Purchase purchase(ResultSet row, int number) throws SQLException {
         SupplyOrder order = new SupplyOrder(row.getLong("id"), row.getLong("supplier_id"),
                 SupplyOrder.Status.valueOf(row.getString("order_status")));
         String deliveryStatus = row.getString("delivery_status");
-        Delivery delivery = deliveryStatus == null ? null : new Delivery(Delivery.Status.valueOf(deliveryStatus));
+        Delivery delivery = deliveryStatus == null ? null : new Delivery(
+                Delivery.Status.valueOf(deliveryStatus), row.getString("rejection_reason"));
         return new Purchase(order, delivery, row.getString("supplier"),
                 row.getObject("created_at", OffsetDateTime.class).toInstant());
     }

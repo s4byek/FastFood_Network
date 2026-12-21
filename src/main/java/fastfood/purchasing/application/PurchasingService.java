@@ -59,7 +59,7 @@ public class PurchasingService implements Purchasing {
             throw Problem.missing("Поставщик не найден.");
         }
         if (productId != null) {
-            Quantities.check(quantity, false);
+            Quantities.check(quantity, store.productUnit(productId), false);
         } else if (quantity != null) {
             throw Problem.invalid("Выберите продукт для указанного количества.");
         }
@@ -75,6 +75,7 @@ public class PurchasingService implements Purchasing {
     public void putLine(long id, long productId, BigDecimal quantity) {
         Quantities.check(quantity, false);
         store.load(id, true).order().requireDraft();
+        Quantities.check(quantity, store.productUnit(productId), false);
         store.putLine(id, productId, quantity);
     }
 
@@ -93,9 +94,24 @@ public class PurchasingService implements Purchasing {
         Delivery delivery = purchase.delivery();
 
         if (action == Action.SEND) {
-            order.send(!store.lines(id).isEmpty());
-            store.save(order, new Delivery(Delivery.Status.EXPECTED));
-            LOG.info("Закупка {} отправлена поставщику {}, поставка ожидается", id, order.supplierId());
+            List<Line> lines = store.lines(id);
+            if (!order.needsSending(!lines.isEmpty())) {
+                LOG.info("Заказ {} уже отправлен, ключ {}", id, order.sendKey());
+                return;
+            }
+            for (Line line : lines) {
+                Quantities.check(line.quantity(), line.unit(), false);
+            }
+            boolean retry = order.status() == SupplyOrder.Status.SEND_FAILED;
+            boolean sent = supplierGateway.send(order.supplierId(), order.sendKey());
+            order.recordSending(sent);
+            store.save(order, sent ? new Delivery(Delivery.Status.EXPECTED, null) : null);
+            if (sent) {
+                LOG.info("Закупка {} отправлена поставщику {}, ключ {}, повтор {}", id, order.supplierId(),
+                        order.sendKey(), retry);
+            } else {
+                LOG.warn("Сбой отправки закупки {} поставщику {}, ключ {}", id, order.supplierId(), order.sendKey());
+            }
             return;
         }
         delivery = requireDelivery(delivery);
@@ -126,6 +142,16 @@ public class PurchasingService implements Purchasing {
         }
         store.save(order, delivery);
         LOG.info("Закупка {}: операция {}, заказ {}, поставка {}", id, action, order.status(), delivery.status());
+    }
+
+    @Override
+    @Transactional
+    public void reject(long id, String reason) {
+        PurchaseStore.Purchase purchase = store.load(id, true);
+        Delivery delivery = requireDelivery(purchase.delivery());
+        delivery.reject(reason);
+        store.save(purchase.order(), delivery);
+        LOG.info("Поставка {} отклонена, причина: {}", id, delivery.rejectionReason().replaceAll("\\R", " "));
     }
 
     @Override

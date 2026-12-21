@@ -31,6 +31,11 @@ public class InventoryController {
         return inventory.stock();
     }
 
+    @GetMapping("/{product}/movements")
+    public List<StockRepository.Entry> movements(@PathVariable long product) {
+        return inventory.movements(product);
+    }
+
     @GetMapping("/{product}/counts")
     public List<StockRepository.Count> counts(@PathVariable long product) {
         return inventory.counts(product);

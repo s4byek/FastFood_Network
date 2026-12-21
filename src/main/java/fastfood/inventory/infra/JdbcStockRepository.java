@@ -38,10 +38,29 @@ public class JdbcStockRepository implements StockRepository {
     }
 
     @Override
-    public void saveChanges(long productId, List<StockItem.Change> changes) {
+    public List<Entry> movements(long productId) {
+        return jdbc.sql("""
+                SELECT m.* FROM stock_movements m JOIN stock_batches b ON b.id = m.batch_id
+                WHERE b.product_id = :product ORDER BY m.id DESC
+                """).param("product", productId).query((row, number) -> new Entry(row.getLong("id"),
+                row.getLong("batch_id"), Kind.valueOf(row.getString("kind")), row.getBigDecimal("delta"),
+                row.getBigDecimal("remaining"), row.getTimestamp("created_at").toInstant())).list();
+    }
+
+    @Override
+    public void saveChanges(long productId, Kind kind, List<StockItem.Change> changes) {
         for (StockItem.Change change : changes) {
-            jdbc.sql("UPDATE stock_batches SET remaining = :remaining WHERE id = :id AND product_id = :product")
+            int updated = jdbc.sql("UPDATE stock_batches SET remaining = :remaining WHERE id = :id AND product_id = :product")
                     .param("id", change.batchId()).param("remaining", change.remaining()).param("product", productId).update();
+            if (updated != 1) {
+                throw Problem.conflict("Не удалось обновить остаток партии.");
+            }
+            BigDecimal delta = kind == Kind.ADJUSTMENT ? change.quantity() : change.quantity().negate();
+            jdbc.sql("""
+                    INSERT INTO stock_movements (batch_id, kind, delta, remaining)
+                    VALUES (:batch, :kind, :delta, :remaining)
+                    """).param("batch", change.batchId()).param("kind", kind.name())
+                    .param("delta", delta).param("remaining", change.remaining()).update();
         }
         if (!changes.isEmpty()) {
             increaseVersion(productId);
